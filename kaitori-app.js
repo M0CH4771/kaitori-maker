@@ -5964,7 +5964,7 @@
         const select = document.getElementById("singleStatusFilterSelect");
         if (!select) return;
         const currentValue = select.value || "all";
-        const fixedStatuses = new Set(["強化", "超強化", "掲載"]);
+        const fixedStatuses = new Set(["強化", "超強化", "掲載", "通常"]);
         const statuses = Array.from(
             new Set(
                 globalCardData
@@ -5976,7 +5976,7 @@
             ["all", "掲載状況：すべて"],
             ["strengthened", "強化"],
             ["super-strengthened", "超強化"],
-            ["listed", "掲載"],
+            ["listed", "通常"],
             ...statuses.map(status => [`status:${status}`, `掲載「${status}」だけ`])
         ];
         if (globalCardData.some(card => !String(card.status || "").trim())) options.push(["status:","掲載状況：空欄だけ"]);
@@ -5990,7 +5990,7 @@
         const statusFilter = String(document.getElementById("singleStatusFilterSelect")?.value || "all");
         return globalCardData.filter(card => {
             const status = String(card.status || "").trim();
-            const matchesStatus = statusFilter === "all" ? true : statusFilter === "strengthened" ? status === "強化" : statusFilter === "super-strengthened" ? status === "超強化" : statusFilter === "listed" ? status === "掲載" : statusFilter.startsWith("status:") ? status === statusFilter.slice(7) : true;
+            const matchesStatus = statusFilter === "all" ? true : statusFilter === "strengthened" ? status === "強化" : statusFilter === "super-strengthened" ? status === "超強化" : statusFilter === "listed" ? (status === "通常" || status === "掲載") : statusFilter.startsWith("status:") ? status === statusFilter.slice(7) : true;
             if (!matchesStatus) return false;
             if (!query) return true;
             return [card.name, card.type, card.group, card.status, card.price, card.aMinusPrice, card.productId].some(value => String(value || "").toLocaleLowerCase("ja").includes(query));
