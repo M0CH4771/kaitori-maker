@@ -2760,6 +2760,7 @@
             type: String(card.type || ""),
             price: String(card.price || ""),
             aMinusPrice: String(card.aMinusPrice || ""),
+            wantedCount: normalizeWantedCount(card.wantedCount),
             imgUrl: String(card.imgUrl || ""),
             hidden: Boolean(card.hidden)
         };
@@ -2817,6 +2818,7 @@
                 type: String(card.type || ""),
                 price: String(card.price || ""),
                 aMinusPrice: normalizeAMinusPriceForDisplay(card.aMinusPrice),
+                wantedCount: normalizeWantedCount(card.wantedCount),
                 imgUrl: String(card.imgUrl || ""),
                 hidden: Boolean(card.hidden),
                 resolvedImg: null,
@@ -3832,7 +3834,8 @@
             "種別",
             "買取金額",
             "状態A-",
-            "画像リンク"
+            "画像リンク",
+            "募集枚数"
         ];
         const csvText = `\uFEFF${headers.join(",")}\r\n`;
         const blob = new Blob([csvText], {
@@ -5302,6 +5305,13 @@
         );
     }
 
+    function normalizeWantedCount(value) {
+        const raw = String(value ?? "").normalize("NFKC").trim();
+        if (raw === "無制限") return raw;
+        if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)\s*枚?$/.test(raw)) return "";
+        return raw.replace(/[,枚\s]/g, "").replace(/^0+(?=\d)/, "");
+    }
+
     function parseCSV(text, sourceName = "") {
         const cleanText = String(text).replace(/^\uFEFF/, "");
         const rows = parseCSVRows(cleanText);
@@ -5399,6 +5409,9 @@
             return "";
         }
 
+        const wantedColumn = headerColumns.find(column =>
+            column.normalizedName === "募集枚数"
+        );
         for (let i = headerIndex + 1; i < rows.length; i++) {
             const parts = rows[i];
             if (!parts.some(value => String(value || "").trim())) continue;
@@ -5492,6 +5505,7 @@
                 id: globalCardData.length,
                 originalIndex: globalCardData.length,
                 sourceRow: rowNumber,
+                wantedCount: wantedColumn ? normalizeWantedCount(parts[wantedColumn.index]) : "",
                 group,
                 status,
                 productId,
@@ -5674,6 +5688,7 @@
             card.aMinusPrice = normalizeAMinusPriceForDisplay(
                 previousCard.aMinusPrice
             );
+            card.wantedCount = normalizeWantedCount(previousCard.wantedCount);
             card.hidden = Boolean(previousCard.hidden);
         });
     }
@@ -5797,6 +5812,10 @@
                         aria-label="状態A-価格"
                         onchange="updateCardField(${id}, 'aMinusPrice', this.value)"
                     >
+                    <input class="editor-wanted-count" type="text"
+                        value="${escapeHtml(card.wantedCount || "")}"
+                        placeholder="募集枚数" aria-label="募集枚数"
+                        onchange="updateCardField(${id}, 'wantedCount', this.value)">
                     <label class="card-editor-check">
                         <input
                             type="checkbox"
@@ -5858,18 +5877,26 @@
         const card = getCardById(cardId);
         if (
             !card ||
-            !["name", "group", "type", "price", "aMinusPrice"].includes(field)
+            !["name", "group", "type", "price", "aMinusPrice", "wantedCount"].includes(field)
         ) {
             return;
         }
-        const nextValue = String(value || "").trim();
+        const nextValue = field === "wantedCount"
+            ? normalizeWantedCount(value)
+            : String(value || "").trim();
+        if (field === "wantedCount" && String(value).trim() && !nextValue) {
+            alert("募集枚数は0以上の整数または無制限を入力してください。");
+            renderCardEditor();
+            return;
+        }
         if (String(card[field] || "") === nextValue) return;
         const fieldLabels = {
             name: "カード名の変更",
             group: "掲載グループの変更",
             type: "種別の変更",
             price: "状態A価格の変更",
-            aMinusPrice: "状態A-価格の変更"
+            aMinusPrice: "状態A-価格の変更",
+            wantedCount: "募集枚数の変更"
         };
         rememberCardEdit(
             fieldLabels[field] || "商品データの変更",
@@ -7784,6 +7811,11 @@ BOXのお持ち込みお待ちしております！
                 const aMinusPrice = escapeHtml(aMinusPriceText);
                 const imageUrl = escapeHtml(card.imgUrl);
                 const priceChangeBadge = renderPriceChangeBadge(card);
+                const count = normalizeWantedCount(card.wantedCount);
+                const countLabel = count === "無制限" ? "募集 無制限" : `${count}枚募集`;
+                const wantedBadge = count
+                    ? `<span class="wanted-count">${escapeHtml(countLabel)}</span>`
+                    : "";
                 const dualPriceAria = escapeHtml(
                     `${priceCustomization.primaryLabel || "通常価格"} ` +
                     `${priceText}、` +
@@ -7820,7 +7852,7 @@ BOXのお持ち込みお待ちしております！
                                 alt="${name || "Card"}"
                                 crossorigin="anonymous"
                             >
-                            ${priceChangeBadge}
+                            ${priceChangeBadge}${wantedBadge}
                         </div>
                         <div class="card-name" title="${name}">${name}</div>
                         <div class="card-meta">${gradeHtml}</div>
