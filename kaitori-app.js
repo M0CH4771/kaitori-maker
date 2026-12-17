@@ -7812,7 +7812,7 @@ BOXのお持ち込みお待ちしております！
                 const imageUrl = escapeHtml(card.imgUrl);
                 const priceChangeBadge = renderPriceChangeBadge(card);
                 const count = normalizeWantedCount(card.wantedCount);
-                const countLabel = count === "無制限" ? "募集 無制限" : `${count}枚募集`;
+                const countLabel = count === "無制限" ? "無制限" : `${count}枚募集`;
                 const wantedBadge = count
                     ? `<span class="wanted-count">${escapeHtml(countLabel)}</span>`
                     : "";
