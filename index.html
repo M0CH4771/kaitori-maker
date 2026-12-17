@@ -17,6 +17,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <link rel="stylesheet" href="./kaitori-app.css?v=20261217-1">
+    <link rel="stylesheet" href="./studio-workspace.css?v=20261217-2">
 
 </head>
 <body data-app-view="buylist">
@@ -31,9 +32,9 @@
         <div class="app-brand-lockup">
             <span class="app-brand-mark" aria-hidden="true">TCK</span>
             <div class="app-brand-copy">
-                <span class="app-eyebrow">店舗用</span>
-                <h1>買取表・告知画像作成ツール</h1>
-                <p>CSVを読み込んで、買取表・単品告知画像・X投稿文を作成できます。</p>
+                <span class="app-eyebrow">TCK / PRINT STUDIO</span>
+                <h1>買取制作室</h1>
+                <p>買取表、告知画像、X投稿文をひとつの作業台で。</p>
             </div>
         </div>
         <div class="app-header-flow" aria-label="基本の作成手順">
@@ -90,6 +91,7 @@
             <label for="storeProfileSelect">使用する店舗</label>
             <select id="storeProfileSelect" onchange="switchStoreProfile(this.value)"></select>
         </div>
+        <details class="studio-store-admin"><summary>店舗管理</summary><div class="studio-store-admin-inner">
         <div class="store-profile-field">
             <label for="newStoreNameInput">新しい店舗名</label>
             <input type="text" id="newStoreNameInput" placeholder="例：秋葉原店">
@@ -110,17 +112,17 @@
             type="button"
             onclick="deleteStoreProfile()"
         >店舗を削除</button>
+        </div></details>
     </section>
 
-    <section
-        class="official-baseline-panel"
+    <details
+        class="official-baseline-panel studio-history"
         id="officialBaselinePanel"
         aria-label="正式価格の比較と確定"
     >
-        <div class="official-baseline-heading">
-            <strong>価格履歴・前回比</strong>
-            <span>PSA・BOX・素体・その他を別々の比較基準として管理します</span>
-        </div>
+        <summary class="official-baseline-heading">
+            <strong>価格履歴・前回比</strong><span>比較区分・正式価格の確定</span>
+        </summary>
         <div class="official-baseline-grid">
             <div class="official-baseline-field">
                 <label for="officialBaselineCategorySelect">比較・確定する区分</label>
@@ -175,9 +177,33 @@
         <p class="official-baseline-help">
             「更新日」に設定した日付分として保存します。同じ区分・同じ日付は上書きし、確定データは最新・1回前・2回前の3世代だけ保持します。
         </p>
-    </section>
+    </details>
 
     <section class="buylist-maker" id="buylistMakerView">
+    <div class="studio-workbar" aria-label="買取表の作業と保存">
+        <div class="studio-workbar-nav">
+            <nav class="studio-section-links" aria-label="買取表の設定へ移動">
+                <a href="#studioInput">入力</a>
+                <a href="#studioDesign" data-studio-open>デザイン</a>
+                <a href="#cardEditorPanel" data-studio-open>掲載商品</a>
+            </nav>
+            <div class="studio-mobile-view" role="group" aria-label="作業画面">
+                <button type="button" data-studio-view="edit" aria-pressed="true">編集</button>
+                <button type="button" data-studio-view="preview" aria-pressed="false">プレビュー</button>
+            </div>
+        </div>
+        <div class="studio-save-actions" aria-label="買取表を保存">
+           <span>書き出し</span>
+        <div class="panel-actions">
+            <div class="export-note">
+                PNGは1枚ずつ、ZIP・PDFはまとめて保存。
+            </div>
+            <button class="btn-export" data-export-action type="button" aria-label="PNGをページごとに保存" onclick="exportToImage()">PNG</button>
+            <button class="btn-zip" data-export-action type="button" aria-label="まとめてZIPに保存" onclick="exportToZip()">ZIP</button>
+            <button class="btn-pdf" data-export-action type="button" aria-label="PDFで保存" onclick="exportToPdf()">PDF</button>
+        </div>
+        </div>
+    </div>
     <aside class="control-panel" id="buylistControl" aria-label="買取表の設定">
         <div class="panel-heading">
             <div class="panel-heading-row">
@@ -203,7 +229,7 @@
             <strong>基本設定</strong>
             <span>CSV・ロゴ・掲載内容</span>
         </div>
-        <div class="settings-grid">
+        <div class="settings-grid" id="studioInput">
             <div class="control-group">
                 <label><span class="step">1</span>CSVファイルを読み込む</label>
                 <input
@@ -238,9 +264,20 @@
                     type="button"
                     onclick="downloadSampleCsv()"
                 >CSVテンプレートをダウンロード</button>
-                <small class="help">「掲載グループ」「カード名」「買取金額」が必要です。「状態A-」は任意で、カード名を「表示しない」にした場合のみ通常価格の下に表示されます。</small>
+                <small class="help">「掲載グループ」「カード名」「買取金額」が必要です。「募集枚数」は任意です。「状態A-」はカード名を非表示にしたときに表示されます。</small>
             </div>
 
+                <div class="control-group">
+                    <label for="layoutSelect">用紙・レイアウト</label>
+                    <select id="layoutSelect">
+                        <option value="portrait_3x2">A4縦｜厳選6商品（3列 × 2行）</option>
+                        <option value="portrait_10x6">A4縦｜60商品（10列 × 6行）</option>
+                        <option value="landscape_15x4">A4横｜60商品（15列 × 4行）</option>
+                        <option value="portrait_6x5" selected>A4縦｜30商品（6列 × 5行）</option>
+                        <option value="landscape_10x3">A4横｜30商品（10列 × 3行）</option>
+                    </select>
+                    <small class="help">用紙の向きと、1ページの商品数を選択します。</small>
+                </div>
             <div class="control-group">
                 <label><span class="step">2</span>ショップロゴ</label>
                 <input type="file" id="logoInput" accept="image/*">
@@ -266,16 +303,17 @@
             </div>
         </div>
 
-        <details class="settings-accordion design-settings-accordion" open>
+        <details class="settings-accordion design-settings-accordion" id="studioDesign">
             <summary>
                 <span>デザイン設定</span>
                 <span class="card-editor-count">配色・レイアウト・文字</span>
             </summary>
             <div class="settings-grid design-settings-grid">
                 <div class="control-group">
-                    <div class="theme-picker-label">デザインパターン（全115種類）</div>
+                    <div class="theme-picker-label">デザインパターン（全116種類）</div>
                                         <select id="themeSelect" class="theme-picker-native-select" aria-hidden="true" tabindex="-1">
                         <optgroup label="見やすい・シンプル" data-design-category="classic">
+                            <option value="tck-counter">TCK 店頭値札｜生成り×赤</option>
                             <option value="market">白×赤｜スタンダード</option><option value="trust">青×白｜ベーシック</option><option value="clearblue">白×青｜クリア</option><option value="slateclean">白×紺｜スレート</option><option value="highcontrast">白×黒｜高コントラスト</option><option value="editorial">白×黒｜エディトリアル</option><option value="ivoryclean">生成り×墨｜落ち着き</option><option value="sageclean">白×緑｜ナチュラル</option><option value="coralclean">白×朱｜コーラル</option>
                         </optgroup>
                         <optgroup label="ブランド・定番" data-design-category="brand"><option value="signal">黒×金｜クラシック</option><option value="wa">赤×白｜和風</option><option value="ticket">ベージュ×赤｜チケット</option></optgroup>
@@ -320,16 +358,7 @@
                     <small class="help">数値を上げるほど見えやすくなります。暗いデザインではロゴが埋もれないよう自動で濃さを補正します。</small>
                 </div>
 
-                <div class="control-group">
-                    <label for="layoutSelect">レイアウト</label>
-                    <select id="layoutSelect">
-                        <option value="portrait_10x6">A4縦｜60商品（10列 × 6行）</option>
-                        <option value="landscape_15x4">A4横｜60商品（15列 × 4行）</option>
-                        <option value="portrait_6x5">A4縦｜30商品（6列 × 5行）</option>
-                        <option value="landscape_10x3">A4横｜30商品（10列 × 3行）</option>
-                    </select>
-                    <small class="help">用紙の向きと、1ページの商品数を選択します。</small>
-                </div>
+
 
                 <div class="control-group">
                     <label for="cardNameDisplaySelect">カード名</label>
@@ -672,14 +701,6 @@
             </div>
         </details>
 
-        <div class="panel-actions">
-            <div class="export-note">
-                画像の読み込み完了後に保存してください。PNGはページごと、ZIPとPDFは1ファイルで保存されます。
-            </div>
-            <button class="btn-export" data-export-action type="button" onclick="exportToImage()">PNGを個別に保存</button>
-            <button class="btn-zip" data-export-action type="button" onclick="exportToZip()">ZIPでまとめて保存</button>
-            <button class="btn-pdf" data-export-action type="button" onclick="exportToPdf()">PDFで保存</button>
-        </div>
     </aside>
 
     <div
@@ -698,7 +719,7 @@
 
     <main class="preview-container" id="pagesContainer" aria-label="買取表プレビュー">
         <div class="preview-page">
-            <div class="exportArea portrait" data-theme="signal" data-title-style="power">
+            <div class="exportArea portrait" data-theme="tck-counter" data-title-style="power">
                 <div class="header-area">
                     <div class="logo-container">
                         <img
@@ -1359,7 +1380,8 @@
 
 </div>
 
-<script src="./kaitori-app.js?v=20261217-1u"></script>
+<script src="./kaitori-app.js?v=20261217-2"></script>
+<script src="./studio-workspace.js?v=20261217-2" defer></script>
 <script src="./kaitori-single-fit.js?v=20261109-1"></script>
 
 </body>

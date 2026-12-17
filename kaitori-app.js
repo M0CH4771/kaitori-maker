@@ -37,13 +37,16 @@
     );
 
     const THEMES = [
-        "market", "trust", "clearblue", "slateclean", "highcontrast",
+        "tck-counter", "market", "trust", "clearblue", "slateclean", "highcontrast",
         "editorial", "ivoryclean", "sageclean", "coralclean",
         "signal", "wa", "ticket", "alert", "soft", "cyber", "scoreboard",
         "midnight", "tropical", "plum", "copper", "mintpop", "berry", "forestnight", "carbon", "skyline", "vintage", "cherry", "royalblue",
         ...GENERATED_THEME_DEFINITIONS.map(theme => `design_${theme.id}`)
     ];
     const LAYOUTS = {
+        portrait_3x2: {
+            orientation: "portrait", cols: 3, rows: 2, maxPerPage: 6
+        },
         portrait_10x6: {
             orientation: "portrait",
             cols: 10,
@@ -1712,6 +1715,7 @@
     function getBuylistPriceBaseSize(page) {
         const theme = normalizeTheme(page?.dataset?.theme);
         const layout = String(page?.dataset?.layout || "");
+        if (layout === "portrait_3x2") return 44;
         if (layout === "portrait_6x5") return 24;
         if (layout === "landscape_10x3") return 22;
         if (layout === "portrait_10x6") {
@@ -2560,7 +2564,7 @@
         if (savedTitle) document.getElementById("titleInput").value = savedTitle;
         if (savedDisclaimer) document.getElementById("disclaimerInput").value = savedDisclaimer;
         if (savedLogo) logoDataUrl = sanitizeImageDataUrl(savedLogo, DEFAULT_LOGO);
-        document.getElementById("themeSelect").value = normalizeTheme(savedTheme);
+        document.getElementById("themeSelect").value = normalizeTheme(savedTheme || "tck-counter");
         applyWatermarkSettings({
             enabled: savedWatermarkEnabled === "true",
             pattern: savedWatermarkPattern,
