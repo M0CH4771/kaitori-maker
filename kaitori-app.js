@@ -7550,7 +7550,7 @@ BOXのお持ち込みお待ちしております！
         });
     }
 
-    function compareGroupNames(groupA, groupB) {
+    function compareGroupNames(groupA, groupB, indexA, indexB) {
         const normalizeNumbers = value => String(value)
             .replace(/[０-９]/g, digit =>
                 String.fromCharCode(digit.charCodeAt(0) - 0xFEE0)
@@ -7568,6 +7568,11 @@ BOXのお持ち込みお待ちしております！
             return -1;
         } else if (numberB) {
             return 1;
+        }
+
+        // 数字を含まない掲載グループ（英字・日本語など）は、CSVの上にあるグループから並べる
+        if (Number.isFinite(indexA) && Number.isFinite(indexB) && indexA !== indexB) {
+            return indexA - indexB;
         }
 
         return textA.localeCompare(textB, "ja", {
@@ -7623,8 +7628,20 @@ BOXのお持ち込みお待ちしております！
             groupedMap.get(card.group).push(card);
         });
 
+        const groupFirstIndex = new Map();
+        groupedMap.forEach((cards, group) => {
+            groupFirstIndex.set(
+                group,
+                Math.min(...cards.map(card => card.originalIndex))
+            );
+        });
         const sortedGroups = Array.from(groupedMap.entries())
-            .sort(([groupA], [groupB]) => compareGroupNames(groupA, groupB))
+            .sort(([groupA], [groupB]) => compareGroupNames(
+                groupA,
+                groupB,
+                groupFirstIndex.get(groupA),
+                groupFirstIndex.get(groupB)
+            ))
             .map(([group, cards]) => [group, sortCards(cards, sortOrder)]);
 
         if (splitMode === "fill") {
