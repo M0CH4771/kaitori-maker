@@ -1405,6 +1405,13 @@
         all: []
     };
     const imagePromiseCache = new Map();
+    let imageExportPriority = null;
+    const imageLoadWaiters = new Set();
+
+    function notifyImageLoadWaiters() {
+        for (const resolve of imageLoadWaiters) resolve();
+        imageLoadWaiters.clear();
+    }
     const selectedSingleCardIds = new Set();
     let singleSelectionOrder = [];
     let csvAnomalyState = createEmptyCsvAnomalyState();
@@ -5327,6 +5334,7 @@
         imagePromiseCache.clear();
         imageLoadGeneration++;
         imageLoadingTask = null;
+        notifyImageLoadWaiters();
         cardEditorPage = 1;
         singlePickerPage = 1;
         cardEditHistory = [];
@@ -8064,14 +8072,10 @@ BOXのお持ち込みお待ちしております！
             const card = cardLookup.get(
                 String(imageElement.getAttribute("data-card-id") || "")
             );
-            if (!card) {
-                imageElement.src = NO_IMAGE;
-                return;
-            }
-            if (card.resolvedImg) {
-                imageElement.src = card.resolvedImg;
-            } else if (!card.imgUrl) {
-                imageElement.src = NO_IMAGE;
+            const source = !card ? NO_IMAGE :
+                (card.resolvedImg || (!card.imgUrl ? NO_IMAGE : ""));
+            if (source && imageElement.getAttribute("src") !== source) {
+                imageElement.src = source;
             }
         });
     }
@@ -8086,6 +8090,7 @@ BOXのお持ち込みお待ちしております！
         let task;
         task = loadMissingImagesFast(generation).finally(() => {
             if (imageLoadingTask === task) imageLoadingTask = null;
+            notifyImageLoadWaiters();
             if (generation === imageLoadGeneration) {
                 syncResolvedImagesInDom();
                 updateImageStatus();
@@ -8113,16 +8118,42 @@ BOXのお持ち込みお待ちしております！
         if (generation !== imageLoadGeneration) return;
         updateImageStatus();
 
+        // One request per unique URL; duplicates no longer occupy worker slots.
+        const jobsByUrl = new Map();
+        cards.forEach(card => {
+            const url = String(card.imgUrl || "");
+            if (!jobsByUrl.has(url)) jobsByUrl.set(url, []);
+            jobsByUrl.get(url).push(card);
+        });
+        const jobs = Array.from(jobsByUrl, ([url, members]) => ({url, members}));
         let cursor = 0;
         let completed = 0;
+        let sinceStatusRefresh = 0;
+        let prioritizedFor = null;
         const worker = async () => {
-            while (cursor < cards.length) {
-                const index = cursor++;
-                const card = cards[index];
-                if (!card || generation !== imageLoadGeneration) return;
-
-                const originalUrl = String(card.imgUrl || "");
-                card.imageState = "loading";
+            while (cursor < jobs.length) {
+                if (generation !== imageLoadGeneration) return;
+                // An export can begin while images are loading. Prioritize its
+                // selected cards over unrelated queued images, without cancelling
+                // the background load or exceeding the existing concurrency.
+                // Stable-partition the remaining queue once per export.
+                const priority = imageExportPriority;
+                if (priority && priority !== prioritizedFor) {
+                    prioritizedFor = priority;
+                    const urgent = [];
+                    const background = [];
+                    for (let i = cursor; i < jobs.length; i++) {
+                        const job = jobs[i];
+                        (job.members.some(card => priority.has(card))
+                            ? urgent : background).push(job);
+                    }
+                    let index = cursor;
+                    for (const job of urgent) jobs[index++] = job;
+                    for (const job of background) jobs[index++] = job;
+                }
+                const job = jobs[cursor++];
+                const originalUrl = job.url;
+                job.members.forEach(card => { card.imageState = "loading"; });
                 if (!imagePromiseCache.has(originalUrl)) {
                     imagePromiseCache.set(
                         originalUrl,
@@ -8139,15 +8170,16 @@ BOXのお持ち込みお待ちしております！
                 }
                 if (generation !== imageLoadGeneration) return;
 
-                card.resolvedImg = resolvedImage;
-                card.imageState = resolvedImage === NO_IMAGE
-                    ? "error"
-                    : "loaded";
-                completed++;
-                if (
-                    completed % IMAGE_LOAD_CONCURRENCY === 0 ||
-                    completed === cards.length
-                ) {
+                job.members.forEach(card => {
+                    card.resolvedImg = resolvedImage;
+                    card.imageState = resolvedImage === NO_IMAGE ? "error" : "loaded";
+                });
+                completed += job.members.length;
+                sinceStatusRefresh += job.members.length;
+                notifyImageLoadWaiters();
+                if (sinceStatusRefresh >= IMAGE_LOAD_CONCURRENCY ||
+                    completed === cards.length) {
+                    sinceStatusRefresh = 0;
                     syncResolvedImagesInDom();
                     updateImageStatus();
                     await new Promise(resolve => window.setTimeout(resolve, 0));
@@ -8157,7 +8189,7 @@ BOXのお持ち込みお待ちしております！
 
         const workerCount = Math.min(
             IMAGE_LOAD_CONCURRENCY,
-            Math.max(1, cards.length)
+            Math.max(1, jobs.length)
         );
         await Promise.all(
             Array.from({ length: workerCount }, () => worker())
@@ -8193,14 +8225,36 @@ BOXのお持ち込みお待ちしております！
         }));
     }
 
-    async function ensureImagesReadyForExport() {
-        while (globalCardData.some(card =>
-            card.imageState === "pending" || card.imageState === "loading"
-        )) {
-            imageLoadPromise = queueMissingImagesLoad();
-            await imageLoadPromise;
+    async function ensureImagesReadyForExport(cards) {
+        const generation = imageLoadGeneration;
+        const priority = new Set(cards);
+        imageExportPriority = priority;
+        const pending = card =>
+            Boolean(card.imgUrl) && !card.resolvedImg && card.imageState !== "error";
+        try {
+            while (cards.some(pending)) {
+                if (generation !== imageLoadGeneration) {
+                    throw new Error("CSVが変更されました。保存をやり直してください。");
+                }
+                let wake;
+                const update = new Promise(resolve => { wake = resolve; });
+                imageLoadWaiters.add(wake);
+                try {
+                    // Wait for image progress, not completion of unrelated cards.
+                    const loading = queueMissingImagesLoad();
+                    await Promise.race([loading, update]);
+                } finally {
+                    imageLoadWaiters.delete(wake);
+                }
+            }
+            if (generation !== imageLoadGeneration) {
+                throw new Error("CSVが変更されました。保存をやり直してください。");
+            }
+            syncResolvedImagesInDom();
+            updateImageStatus();
+        } finally {
+            if (imageExportPriority === priority) imageExportPriority = null;
         }
-        await imageLoadPromise;
     }
 
     function getPageBackgroundSnapshot(element) {
@@ -8216,7 +8270,14 @@ BOXのお持ち込みお待ちしております！
         };
     }
 
+    function assertExportAreasMounted(areas) {
+        if (areas.some(area => !area.isConnected || !area.offsetWidth || !area.offsetHeight)) {
+            throw new Error("プレビューが変更されました。保存をやり直してください。");
+        }
+    }
+
     async function renderAreaToCanvas(targetArea) {
+        assertExportAreasMounted([targetArea]);
         const exportWidth = targetArea.offsetWidth;
         const exportHeight = targetArea.offsetHeight;
         const backgroundSnapshot = getPageBackgroundSnapshot(targetArea);
@@ -8263,7 +8324,22 @@ BOXのお持ち込みお待ちしております！
             applyCardTextCustomization(exportClone);
             adjustTextSize(exportClone);
             adjustSingleAdPriceSizes(exportClone);
-            await new Promise(resolve => setTimeout(resolve, 250));
+            // Layout/style calculations above are synchronous; allow one paint
+            // opportunity rather than sleeping a fixed 250ms per page.
+            const isSingleAd = exportClone.classList.contains("single-ad");
+            if (isSingleAd) {
+                // Preserve the single-ad fitter's original settling interval.
+                await new Promise(resolve => setTimeout(resolve, 250));
+            } else await new Promise(resolve => {
+                let frame;
+                const done = () => {
+                    clearTimeout(timer);
+                    if (frame !== undefined) cancelAnimationFrame(frame);
+                    resolve();
+                };
+                const timer = setTimeout(done, 50);
+                frame = requestAnimationFrame(done);
+            });
             updateSingleAdLayoutStatus(exportStage);
             const layoutIssues = getSingleAdLayoutIssues(exportClone);
             if (layoutIssues.length) {
@@ -8283,7 +8359,16 @@ BOXのお持ち込みお待ちしております！
                 windowHeight: exportHeight,
                 scrollX: 0,
                 scrollY: 0,
-                logging: false
+                logging: false,
+                // html2canvas normally clones the entire document for every
+                // page. The export stage is a standalone body child; do not
+                // clone the unrelated editor, previews or loading overlay.
+                ignoreElements: element =>
+                    !isSingleAd &&
+                    element.parentNode === document.body &&
+                    element !== exportStage &&
+                    element.tagName !== "STYLE" &&
+                    element.tagName !== "LINK"
             });
         } finally {
             exportStage.remove();
@@ -8390,21 +8475,25 @@ BOXのお持ち込みお待ちしております！
 
         try {
             overlayText.textContent = "画像の読み込み完了を確認しています...";
-            await ensureImagesReadyForExport();
             const exportCards = globalCardData.filter(card => !card.hidden);
+            await ensureImagesReadyForExport(exportCards);
+            assertExportAreasMounted(areas);
             if (!confirmExportAnomalies(exportCards, "買取表の出力対象")) return;
 
             for (let i = 0; i < areas.length; i++) {
                 overlayText.textContent = `${i + 1}枚目を生成中...（${i + 1}/${areas.length}）`;
                 const canvas = await renderAreaToCanvas(areas[i]);
-                const link = document.createElement("a");
-                link.download =
-                    `買取表_${document.getElementById("dateInput").value}_${i + 1}枚目.png`;
-                link.href = canvas.toDataURL("image/png");
-                link.click();
+                const blob = await canvasToBlob(canvas);
+                downloadBlob(
+                    blob,
+                    `買取表_${document.getElementById("dateInput").value}_${i + 1}枚目.png`
+                );
                 canvas.width = 1;
                 canvas.height = 1;
-                await new Promise(resolve => setTimeout(resolve, 700));
+                if (i + 1 < areas.length) {
+                    // Preserve existing inter-download spacing for Chrome.
+                    await new Promise(resolve => setTimeout(resolve, 700));
+                }
             }
         } catch (error) {
             console.error(error);
@@ -8434,8 +8523,9 @@ BOXのお持ち込みお待ちしております！
 
         try {
             overlayText.textContent = "画像の読み込み完了を確認しています...";
-            await ensureImagesReadyForExport();
             const exportCards = globalCardData.filter(card => !card.hidden);
+            await ensureImagesReadyForExport(exportCards);
+            assertExportAreasMounted(areas);
             if (!confirmExportAnomalies(exportCards, "買取表の出力対象")) return;
 
             const zip = new JSZip();
@@ -8453,8 +8543,9 @@ BOXのお持ち込みお待ちしております！
             const zipBlob = await zip.generateAsync(
                 {
                     type: "blob",
-                    compression: "DEFLATE",
-                    compressionOptions: { level: 6 }
+                    // PNG files are already compressed. Store their exact bytes
+                    // instead of spending CPU recompressing them.
+                    compression: "STORE"
                 },
                 metadata => {
                     overlayText.textContent =
@@ -8496,8 +8587,9 @@ BOXのお持ち込みお待ちしております！
 
         try {
             overlayText.textContent = "画像の読み込み完了を確認しています...";
-            await ensureImagesReadyForExport();
             const exportCards = globalCardData.filter(card => !card.hidden);
+            await ensureImagesReadyForExport(exportCards);
+            assertExportAreasMounted(areas);
             if (!confirmExportAnomalies(exportCards, "買取表の出力対象")) return;
 
             const pdf = new JsPdf({
@@ -8532,7 +8624,9 @@ BOXのお持ち込みお待ちしております！
 
                 canvas.width = 1;
                 canvas.height = 1;
-                await new Promise(resolve => setTimeout(resolve, 80));
+                if (i + 1 < areas.length) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
             }
 
             overlayText.textContent = "PDFファイルを保存しています...";
@@ -8568,8 +8662,10 @@ BOXのお持ち込みお待ちしております！
 
         try {
             overlayText.textContent = "商品画像の読み込み完了を確認しています...";
-            await ensureImagesReadyForExport();
-            if (!confirmExportAnomalies(getSelectedSingleCards(), "単品告知の選択商品")) return;
+            const exportCards = getSelectedSingleCards();
+            await ensureImagesReadyForExport(exportCards);
+            assertExportAreasMounted(areas);
+            if (!confirmExportAnomalies(exportCards, "単品告知の選択商品")) return;
 
             for (let i = 0; i < areas.length; i++) {
                 overlayText.textContent =
@@ -8584,7 +8680,9 @@ BOXのお持ち込みお待ちしております！
                 );
                 canvas.width = 1;
                 canvas.height = 1;
-                await new Promise(resolve => setTimeout(resolve, 650));
+                if (i + 1 < areas.length) {
+                    await new Promise(resolve => setTimeout(resolve, 650));
+                }
             }
         } catch (error) {
             console.error(error);
@@ -8617,8 +8715,10 @@ BOXのお持ち込みお待ちしております！
 
         try {
             overlayText.textContent = "商品画像の読み込み完了を確認しています...";
-            await ensureImagesReadyForExport();
-            if (!confirmExportAnomalies(getSelectedSingleCards(), "単品告知の選択商品")) return;
+            const exportCards = getSelectedSingleCards();
+            await ensureImagesReadyForExport(exportCards);
+            assertExportAreasMounted(areas);
+            if (!confirmExportAnomalies(exportCards, "単品告知の選択商品")) return;
 
             const zip = new JSZip();
             for (let i = 0; i < areas.length; i++) {
@@ -8640,8 +8740,9 @@ BOXのお持ち込みお待ちしております！
             const zipBlob = await zip.generateAsync(
                 {
                     type: "blob",
-                    compression: "DEFLATE",
-                    compressionOptions: { level: 6 }
+                    // PNG files are already compressed. Store their exact bytes
+                    // instead of spending CPU recompressing them.
+                    compression: "STORE"
                 },
                 metadata => {
                     overlayText.textContent =
