@@ -291,8 +291,20 @@
             </div>
 
             <div class="control-group">
-                <label><span class="step">4</span>更新日</label>
+                <label for="dateInput"><span class="step">4</span>更新日</label>
                 <input type="date" id="dateInput">
+                <div id="dateShortcuts" aria-label="更新日のショートカット" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                    <button type="button" data-date-offset="-1">昨日</button>
+                    <button type="button" data-date-offset="0">今日</button>
+                    <button type="button" data-date-offset="1">明日</button>
+                </div>
+                <details id="dateManual" style="margin-top:6px">
+                    <summary>日付を直接入力</summary>
+                    <label for="dateManualInput">年-月-日</label>
+                    <input type="text" id="dateManualInput" placeholder="2026-12-25" maxlength="10" autocomplete="off" style="font-size:16px">
+                    <button type="button" id="dateManualApply">反映</button>
+                    <small class="help" id="dateManualStatus" role="status"></small>
+                </details>
             </div>
 
             <div class="control-group">
@@ -1384,6 +1396,46 @@
 <script src="./studio-workspace.js?v=20261217-2" defer></script>
 <script src="./kaitori-single-fit.js?v=20261109-1"></script>
 
+<script>
+(() => {
+    const date = document.getElementById('dateInput');
+    const details = document.getElementById('dateManual');
+    const field = document.getElementById('dateManualInput');
+    const status = document.getElementById('dateManualStatus');
+    const apply = value => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const validator = document.createElement('input');
+        validator.type = 'date';
+        validator.value = value;
+        if (validator.value !== value) return false;
+        date.value = value;
+        date.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    };
+    date.addEventListener('change', () => {
+        field.value = date.value;
+        status.textContent = '';
+    });
+    details.addEventListener('toggle', () => {
+        if (details.open) field.value = date.value;
+    });
+    document.querySelectorAll('#dateShortcuts button').forEach(button => {
+        button.addEventListener('click', () => {
+            const d = new Date();
+            d.setDate(d.getDate() + Number(button.dataset.dateOffset));
+            apply(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
+        });
+    });
+    const applyManual = () => {
+        const value = field.value.trim().replaceAll('/', '-');
+        status.textContent = apply(value) ? '更新日を反映しました。' : '実在する日付を年-月-日で入力してください。';
+    };
+    document.getElementById('dateManualApply').addEventListener('click', applyManual);
+    field.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); applyManual(); }
+    });
+})();
+</script>
 </body>
 </html>
     
