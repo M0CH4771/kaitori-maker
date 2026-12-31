@@ -251,3 +251,5 @@ body { background: var(--studio-paper) !important; color: var(--studio-ink) !imp
 }
 .exportArea[data-layout="portrait_3x2"] .card-grade { font-size: 16px !important; line-height: 1.15; }
 .exportArea[data-layout="portrait_3x2"] .card-price-grade-label { font-size: 14px !important; }
+
+#buylistControl :where(button,select,input:not([type=range]):not([type=checkbox]):not([type=file])),#dateShortcuts button{min-height:44px}#buylistControl :where(input,select,textarea):focus-visible{outline:2px solid #9c2838;outline-offset:2px}#buylistControl label{line-height:1.5}@media(max-width:620px){#buylistControl{min-width:0}#buylistControl :where(input:not([type=range]):not([type=checkbox]):not([type=file]),select,textarea){max-width:100%;font-size:16px}#dateManualInput,#dateManualApply{min-height:44px}#dateShortcuts{display:flex;flex-wrap:wrap;gap:8px}#dateShortcuts button{flex:1 1 64px}}
