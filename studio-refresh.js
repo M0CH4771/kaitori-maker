@@ -36,6 +36,10 @@
   stateBox.innerHTML='<span class="refresh-kicker">作業状態</span><span class="refresh-state" role="status">CSVを読み込んで開始</span>';
   barTop.append(stateBox);
   bar.prepend(barTop);
+  // Presentation only: the existing save-state node (same id, same setSaveState writer) joins the step bar
+  // so the panel heading row above the form can be removed.
+  const saveState=$("saveStateIndicator");
+  if(saveState){saveState.classList.add("refresh-save-state");barTop.append(saveState);}
   original.panelHead.querySelector("p")?.replaceChildren("CSVと見た目を整え、掲載商品を確認してから書き出します。");
   original.panelHead.classList.add("refresh-workspace-title");
   bar.append(original.metrics);
@@ -111,18 +115,21 @@
   const side=el("aside","refresh-side");
   side.id="refreshSide";
   side.setAttribute("aria-label","作業の概要とデザイン見本");
-  const importSide=el("section","refresh-side-card");
-  importSide.dataset.refreshStagePanel="1";
-  importSide.innerHTML='<p class="refresh-kicker">WORKSPACE</p><h2>今の作業</h2><p class="refresh-muted">CSVがなくてもデザイン調整はできます。掲載の確定と書き出しには商品が必要です。</p><dl class="refresh-facts"><div><dt>読み込んだ商品</dt><dd data-refresh-value="buylistLoadedCount">0件</dd></div><div><dt>掲載する商品</dt><dd data-refresh-value="buylistVisibleCount">0件</dd></div><div><dt>出力予定</dt><dd data-refresh-value="buylistPageCount">0枚</dd></div><div><dt>要画像確認</dt><dd data-refresh-value="buylistImageIssueCount">0件</dd></div></dl><div class="refresh-side-note"><strong>既存の価格履歴と店舗設定はそのまま</strong><p>正式価格の確定・共有設定は上部の折りたたみから必要なときだけ操作できます。</p></div>';
-  side.append(importSide);
+  // The former "今の作業" card repeated the four counters already shown in the step bar; the design sample
+  // (which reflects title/date/theme/layout live) is shown beside both STEP1 and STEP2 instead.
   const proofSide=el("section","refresh-side-card refresh-proof-panel");
-  proofSide.dataset.refreshStagePanel="2";
+  proofSide.dataset.refreshStagePanel="1 2";
   proofSide.innerHTML='<div class="refresh-proof-head"><div><p class="refresh-kicker">DESIGN SAMPLE</p><h2>デザイン見本</h2></div><span class="refresh-proof-tag">架空商品</span></div><p class="refresh-muted">配色・文字・用紙の見え方を確認できます。正式な商品画像と掲載ページは確認後に表示します。</p><div class="refresh-proof-stage"><div class="refresh-proof"><div class="refresh-proof-title"><span>TCK</span><strong>高価買取表</strong><i>01</i></div><div class="refresh-proof-grid"></div><div class="refresh-proof-footer"><span>デザイン見本</span><b>更新日未設定</b></div></div></div><div class="refresh-proof-meta"><span id="refreshProofTheme">—</span><strong id="refreshProofLayout">—</strong></div>';
   side.append(proofSide);root.insertBefore(side,preview);
   // On narrow screens the gallery is long; provide a direct sample shortcut.
-  const jumpProof=makeButton("デザイン見本を見る","refresh-secondary refresh-proof-jump",()=>proofSide.scrollIntoView({block:"start",behavior:"instant"}));
-  stageSections[1].querySelector(".refresh-stage-heading")?.append(jumpProof);
-  proofSide.append(makeButton("デザイン設定に戻る","refresh-secondary refresh-proof-jump",()=>stageSections[1].scrollIntoView({block:"start",behavior:"instant"})));
+  // Sticky (CSS, <=959px) toggle between the form and the design sample. Navigation only; the sample is a
+  // separate synthetic DOM, never the mounted export artwork.
+  [stageSections[0],stageSections[1]].forEach(sec=>{
+    const jump=makeButton("デザイン見本を見る","refresh-secondary refresh-proof-jump",()=>proofSide.scrollIntoView({block:"start",behavior:"instant"}));
+    jump.setAttribute("aria-controls","refreshSide");
+    sec.append(jump);
+  });
+  proofSide.append(makeButton("設定に戻る","refresh-secondary refresh-proof-jump",()=>stageSections[Math.min(stage,2)-1].scrollIntoView({block:"start",behavior:"instant"})));
   const proof=proofSide.querySelector(".refresh-proof"), proofGrid=proofSide.querySelector(".refresh-proof-grid");
   const out=el("section","refresh-output-top");
   out.id="refreshOutputTop";
@@ -132,7 +139,15 @@
   const outBack=makeButton("商品表に戻る","refresh-secondary",()=>{confirmed=false;setStage(3,true)});
   const outTools=el("div","refresh-output-tools");
   outTools.append(outBack,original.saveActions);
+  // Busy state is owned by setExportControlsBusy() in kaitori-app.js (disables [data-export-action], sets
+  // body[data-export-busy]); this only mirrors it as text for assistive tech.
+  const busyNote=el("span","refresh-busy-note","");
+  busyNote.setAttribute("role","status");busyNote.setAttribute("aria-live","polite");
+  outTools.prepend(busyNote);
   out.append(outputTitle,outTools);root.insertBefore(out,preview);
+  function syncBusy(){const busy=document.body.dataset.exportBusy==="true";out.setAttribute("aria-busy",String(busy));busyNote.textContent=busy?"書き出し中です。完了するまで他の書き出しはできません。":"";}
+  new MutationObserver(syncBusy).observe(document.body,{attributes:true,attributeFilter:["data-export-busy"]});
+  syncBusy();
 
   function readCount(id){const match=String($(id)?.textContent||"").match(/\d+/);return match?Number(match[0]):0;}
   function readText(id){return $(id)?.textContent?.trim()||"—";}
@@ -201,7 +216,7 @@
     if(next!==3)confirmed=false;
     stage=next;root.dataset.refreshStage=String(stage);root.dataset.refreshPhase=confirmed&&stage===3?"output":"edit";
     stepButtons.forEach((b,i)=>{const on=i+1===stage;b.setAttribute("aria-pressed",String(on));if(on)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
-    root.querySelectorAll("[data-refresh-stage-panel]").forEach(s=>{s.hidden=Number(s.dataset.refreshStagePanel)!==stage;});
+    root.querySelectorAll("[data-refresh-stage-panel]").forEach(s=>{s.hidden=!String(s.dataset.refreshStagePanel).split(/\s+/).map(Number).includes(stage);});
     preview.toggleAttribute("inert",!confirmed);
     if(confirmed)preview.removeAttribute("aria-hidden");else preview.setAttribute("aria-hidden","true");
     syncSummary();refreshProof();scheduleResize();
